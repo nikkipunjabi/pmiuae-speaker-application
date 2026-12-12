@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Speaker Approvals · PMI UAE Chapter Board</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;1,9..144,400&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-mode="board">
+
+  <main id="login" class="login" hidden>
+    <section class="login-brand">
+      <img src="assets/logo-white.svg" alt="PMI United Arab Emirates Khaleeji Chapter">
+      <div>
+        <h1>Great speakers, <em>decided together.</em></h1>
+        <p>Review speaker registrations from pmiuae.org and record the board’s decision. Every approval is logged with your name.</p>
+      </div>
+      <div class="skyline" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    </section>
+    <section class="login-form-wrap">
+      <form id="login-form" class="login-form" autocomplete="on">
+        <div class="eyebrow">Board members</div>
+        <h2>Sign in</h2>
+        <p class="sub">Use the username and password shared with you.</p>
+        <label class="field"><span>Username</span><input id="username" class="input" name="username" autocomplete="username" placeholder="e.g. Nikki" required></label>
+        <label class="field"><span>Password</span><input id="password" class="input" name="password" type="password" autocomplete="current-password" required></label>
+        <div id="login-error" class="form-error" role="alert"></div>
+        <button id="login-btn" class="btn btn-primary btn-block" type="submit">Sign in</button>
+      </form>
+    </section>
+  </main>
+
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <img class="logo" src="assets/logo-color.svg" alt="PMI United Arab Emirates Khaleeji Chapter">
+      <span class="app-name">Speaker Approvals · Board</span>
+      <span class="spacer"></span>
+      <button id="refresh" class="btn btn-ghost" title="Refresh"><span class="sr-only">Refresh</span></button>
+      <div class="who"><span id="who-avatar" class="avatar"></span><span id="who-name" class="name"></span></div>
+      <button id="logout" class="btn">Sign out</button>
+    </header>
+
+    <section class="overview">
+      <div>
+        <div class="eyebrow">Speaker registrations</div>
+        <h1>Who should take <em>the stage?</em></h1>
+      </div>
+      <nav id="tabs" class="tabs" aria-label="Filter by status"></nav>
+    </section>
+
+    <section class="workspace">
+      <aside class="list-panel">
+        <div class="list-tools">
+          <label class="search"><span id="search-icon"></span><span class="sr-only">Search</span><input id="search" class="input" type="search" placeholder="Search name, topic, email…  ( / )"></label>
+          <select id="sort" class="sort" aria-label="Sort">
+            <option value="newest">Newest</option>
+            <option value="oldest">Oldest</option>
+            <option value="name">A–Z</option>
+          </select>
+        </div>
+        <div id="stage-filter" class="stage-filter" hidden aria-label="Filter by coordination stage"></div>
+        <ul id="list" class="list"></ul>
+      </aside>
+      <article id="detail" class="detail" aria-live="polite"></article>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
