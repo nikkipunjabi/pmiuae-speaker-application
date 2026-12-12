@@ -419,7 +419,9 @@ function serialize_(v) {
 
 /** Stops values like "=IMPORTXML(...)" from being treated as formulas. */
 function cellSafe_(v) {
-  if (typeof v === 'string' && /^[=+\-@]/.test(v)) return "'" + v;
+  // Leading ' stores the value as plain text: blocks formulas (= + - @) and stops
+  // Sheets turning phone numbers into numbers (losing the 0) or text into dates.
+  if (typeof v === 'string' && (/^[=+\-@]/.test(v) || /^[\d\s().\/:-]+$/.test(v))) return "'" + v;
   return v;
 }
 
