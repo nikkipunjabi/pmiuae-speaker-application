@@ -467,3 +467,54 @@ a { color: var(--purple); }
   .coord-grid { grid-template-columns: 1fr; }
   .stepper li { font-size: 11px; }
 }
+
+/* Confirm dialog */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 200;
+  display: grid; place-items: center; padding: 20px;
+  background: rgba(26, 20, 48, .45); backdrop-filter: blur(2px);
+  animation: fadeIn .15s both;
+}
+.modal {
+  width: min(440px, 100%);
+  background: #fff; border-radius: 18px; padding: 24px;
+  box-shadow: 0 24px 60px -20px rgba(26, 20, 48, .45);
+  animation: fadeUp .2s both;
+}
+.modal h3 { font-family: var(--serif); font-weight: 500; font-size: 22px; line-height: 1.25; margin: 0 0 8px; overflow-wrap: anywhere; }
+.modal .m-body { color: var(--ink-2); font-size: 15px; }
+.modal .m-body p { margin: 0 0 10px; }
+.modal .m-label { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); margin: 14px 0 6px !important; }
+.modal blockquote { margin: 0; padding: 10px 12px; background: var(--paper); border-radius: 10px; white-space: pre-wrap; max-height: 140px; overflow: auto; font-size: 14px; }
+.modal .m-warn { color: var(--rejected); font-size: 14px; }
+.modal .m-option { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; cursor: pointer; }
+.modal .m-option input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--approved); flex: none; }
+.modal .m-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+.modal .btn-reject { background: var(--rejected); border-color: var(--rejected); color: #fff; }
+.modal .btn-hold { background: var(--hold); border-color: var(--hold); color: #fff; }
+@keyframes fadeIn { from { opacity: 0; } }
+@media (max-width: 640px) {
+  .modal-backdrop { place-items: end stretch; padding: 0; }
+  .modal { width: 100%; border-radius: 20px 20px 0 0; padding: 22px 20px calc(20px + env(safe-area-inset-bottom)); }
+  .modal .m-actions { flex-direction: column-reverse; }
+  .modal .m-actions .btn { width: 100%; justify-content: center; min-height: 48px; }
+}
+
+/* Saving overlay: blocks the screen until the change is saved */
+.saving {
+  position: fixed; inset: 0; z-index: 300;
+  display: grid; place-items: center;
+  background: rgba(250, 248, 243, .7); backdrop-filter: blur(2px);
+  cursor: progress; animation: fadeIn .12s both;
+}
+.saving-card {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 20px; border-radius: 14px;
+  background: #fff; box-shadow: var(--shadow); font-weight: 500;
+}
+.spinner {
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 2.5px solid var(--line); border-top-color: var(--purple);
+  animation: rot .7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 1.6s; } }

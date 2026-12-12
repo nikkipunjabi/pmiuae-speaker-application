@@ -106,6 +106,71 @@
     setTimeout(() => t.remove(), isError ? 6000 : 3200);
   }
 
+  /* ---------- confirm dialog ---------- */
+  // Every status change asks first, so a stray tap on a phone changes nothing.
+  function confirmDialog({ title, body = '', confirmLabel = 'Confirm', tone = 'approve', option = '' }) {
+    return new Promise((resolve) => {
+      const prev = document.activeElement;
+      const wrap = document.createElement('div');
+      wrap.className = 'modal-backdrop';
+      wrap.innerHTML = `<div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="m-title" aria-describedby="m-body">
+        <h3 id="m-title">${esc(title)}</h3>
+        <div id="m-body" class="m-body">${body}</div>
+        ${option ? `<label class="m-option"><input type="checkbox" id="m-option"> <span>${esc(option)}</span></label>` : ''}
+        <div class="m-actions">
+          <button type="button" class="btn btn-ghost" data-m="no">Cancel</button>
+          <button type="button" class="btn btn-${tone}" data-m="yes">${esc(confirmLabel)}</button>
+        </div>
+      </div>`;
+      // Resolves false on cancel, or { option } (the tick box) on confirm.
+      const close = (v) => {
+        const opt = !!wrap.querySelector('#m-option')?.checked;
+        document.removeEventListener('keydown', onKey, true);
+        wrap.remove();
+        if (prev && prev.focus) prev.focus();
+        resolve(v ? { option: opt } : false);
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); close(false); }
+        if (e.key === 'Tab') { // keep focus inside the dialog
+          const f = [...wrap.querySelectorAll('button, input')];
+          const i = f.indexOf(document.activeElement);
+          e.preventDefault();
+          f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+        }
+      };
+      wrap.addEventListener('click', (e) => { if (e.target === wrap) close(false); });
+      wrap.querySelector('[data-m="no"]').addEventListener('click', () => close(false));
+      wrap.querySelector('[data-m="yes"]').addEventListener('click', () => close(true));
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(wrap);
+      wrap.querySelector('[data-m="no"]').focus(); // safe default
+    });
+  }
+
+  /* ---------- saving overlay ---------- */
+  // Blocks the whole screen until the change is saved and the list has reloaded.
+  let savingEl = null;
+  const warnLeave = (e) => { e.preventDefault(); e.returnValue = ''; };
+  function saving(on, label = 'Saving…') {
+    if (on) {
+      if (!savingEl) {
+        savingEl = document.createElement('div');
+        savingEl.className = 'saving';
+        savingEl.setAttribute('role', 'status');
+        savingEl.setAttribute('aria-live', 'assertive');
+        document.body.appendChild(savingEl);
+      }
+      savingEl.innerHTML = `<div class="saving-card"><span class="spinner" aria-hidden="true"></span><span>${esc(label)}</span></div>`;
+      document.body.setAttribute('aria-busy', 'true');
+      window.addEventListener('beforeunload', warnLeave);
+    } else {
+      if (savingEl) { savingEl.remove(); savingEl = null; }
+      document.body.removeAttribute('aria-busy');
+      window.removeEventListener('beforeunload', warnLeave);
+    }
+  }
+
   /* ---------- views ---------- */
   const loginView = $('#login');
   const appView = $('#app');
@@ -361,14 +426,17 @@
       if (state.busy) return;
       state.busy = true;
       form.querySelectorAll('button').forEach((b) => (b.disabled = true));
+      saving(true);
       try {
         await api('stage', { method: 'POST', body: JSON.stringify({ id: s.id, ...payload }) });
-        toast(okMsg);
+        saving(true, 'Saved. Refreshing…');
         await load();
+        toast(okMsg);
       } catch (ex) {
         toast(ex.message, true);
         if (/refresh/i.test(ex.message)) await load();
       } finally {
+        saving(false);
         state.busy = false;
         form.querySelectorAll('button').forEach((b) => (b.disabled = false));
       }
@@ -429,25 +497,51 @@
       if (state.busy) return;
       state.busy = true;
       buttons().forEach((b) => (b.disabled = true));
+      saving(true);
       try {
         await fn();
-        toast(okMsg);
+        saving(true, 'Saved. Refreshing…');
         await load();
+        toast(okMsg);
       } catch (ex) {
         toast(ex.message, true);
         if (/updated|refresh/i.test(ex.message)) await load();
       } finally {
+        saving(false);
         state.busy = false;
         buttons().forEach((b) => (b.disabled = false));
       }
     };
-    dock.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', () => {
+    const ASK = {
+      Approved: { verb: 'Approve', tone: 'approve', note: 'They will appear in the volunteer app, ready for coordination.' },
+      'On Hold': { verb: 'Put on hold', tone: 'hold', note: 'They move to the On Hold tab. You can change this later.' },
+      Rejected: { verb: 'Reject', tone: 'reject', note: 'They move to the Rejected tab. You can change this later.' },
+      Pending: { verb: statusOf(s) === 'Closed' ? 'Reopen' : 'Reset to pending', tone: 'approve', note: `This undoes the current decision (${statusOf(s)}).` },
+      Closed: { verb: 'Close', tone: 'reject', note: 'Use this for test entries, spam or duplicates. It moves to the Closed tab and is hidden from volunteers. You can reopen it any time.' },
+    };
+    dock.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', async () => {
       const status = b.dataset.status;
       const comment = $('#comment').value.trim();
-      if (status === 'Rejected' && !comment && !confirm(`Reject ${s.name} without a comment?`)) return;
-      if (status === 'Closed' && !confirm(`Close ${s.name}?\n\nUse this for test entries, spam or duplicates. It moves to the Closed tab and is hidden from volunteers. You can reopen it any time.`)) return;
-      run(() => api('decide', { method: 'POST', body: JSON.stringify({ id: s.id, status, comment, expectedStatus: statusOf(s) }) }),
-        status === 'Pending' ? `${s.name} moved back to Pending` : status === 'Closed' ? `${s.name} closed` : `${s.name} marked as ${status}`);
+      const a = ASK[status];
+      const commentHtml = comment
+        ? `<p class="m-label">Your comment</p><blockquote>${esc(comment)}</blockquote>`
+        : status === 'Rejected' ? '<p class="m-warn">No comment added. Consider saying why, for the record.</p>' : '';
+      const ok = await confirmDialog({
+        title: `${a.verb} ${s.name}?`,
+        body: `<p>${esc(a.note)}</p>${commentHtml}`,
+        confirmLabel: `Yes, ${a.verb.toLowerCase()}`,
+        tone: a.tone,
+        option: status === 'Approved' ? 'They have already spoken. Move them straight to Past speakers.' : '',
+      });
+      if (!ok) return;
+      const alreadySpoke = status === 'Approved' && ok.option;
+      run(async () => {
+        await api('decide', { method: 'POST', body: JSON.stringify({ id: s.id, status, comment, expectedStatus: statusOf(s) }) });
+        if (alreadySpoke) {
+          await api('stage', { method: 'POST', body: JSON.stringify({ id: s.id, stage: 'Completed', note: 'Already spoken, marked at approval', expectedStage: stageOf(s) }) });
+        }
+      }, alreadySpoke ? `${s.name} approved and moved to Past speakers`
+        : status === 'Pending' ? `${s.name} moved back to Pending` : status === 'Closed' ? `${s.name} closed` : `${s.name} marked as ${status}`);
     }));
     dock.querySelector('[data-comment]').addEventListener('click', () => {
       const comment = $('#comment').value.trim();

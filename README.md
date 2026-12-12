@@ -131,6 +131,8 @@ Notes:
 - The tabs at the top show how many speakers are Pending, Approved, On Hold and Rejected. Pending is shown by default.
 - Click a speaker to see the full proposal, contact details, intro video and the **board activity** timeline.
 - Optionally write a comment, then click **Approve**, **On hold** or **Reject**. **Comment only** adds a note without changing the status. **Reset to pending** undoes a decision.
+- Every status change asks for confirmation first, so a stray tap on a phone changes nothing. While a change is saving, the screen is locked with a *Saving…* overlay until it's stored and the list has refreshed.
+- When approving someone who has **already spoken**, tick *They have already spoken* in the Approve dialog. They go straight to **Past speakers**.
 - **Close** (bottom right) is for test entries, spam and duplicates. A closed entry moves to the **Closed** tab on the far right, drops out of **All**, and is hidden from volunteers completely. It is logged like any other decision, and **Reopen** brings it back to Pending.
 - One decision is enough. If two members act on the same speaker at the same moment, the second one is told it has just changed and sees the latest version, so nothing is silently overwritten.
 - Every action goes into the **Activity Log** tab of the Sheet: time, member, action, comment, and the status before and after.
