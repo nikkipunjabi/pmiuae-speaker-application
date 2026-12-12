@@ -257,6 +257,7 @@ a { color: var(--purple); }
 .s-Rejected { --fg: var(--rejected); --bg: var(--rejected-bg); --status-color: var(--rejected); }
 .s-Pending  { --fg: var(--pending);  --bg: var(--pending-bg);  --status-color: var(--orange); }
 .s-OnHold   { --fg: var(--hold);     --bg: var(--hold-bg);     --status-color: var(--cyan); }
+.s-Pastspeakers { --fg: var(--approved); --bg: var(--approved-bg); --status-color: #8fc9a8; }
 .s-Closed   { --fg: var(--ink-3);    --bg: var(--line-2);      --status-color: #b3aec0; }
 .chip { padding: 2px 8px; border-radius: 6px; background: var(--line-2); color: var(--ink-2); font-weight: 600; }
 

@@ -23,6 +23,11 @@
   // Coordination of approved speakers (volunteers + board)
   const STAGES = ['Not started', 'In communication', 'Session scheduled', 'Completed', 'Not proceeding'];
   const stageOf = (s) => (STAGES.includes(s.stage) ? s.stage : 'Not started');
+  // Approved speakers whose coordination is finished move to "Past speakers" on their own,
+  // so the Approved tab only lists who still needs scheduling.
+  const PAST = 'Past speakers';
+  const DONE_STAGES = ['Completed', 'Not proceeding'];
+  const tabOf = (s) => (statusOf(s) === 'Approved' && DONE_STAGES.includes(stageOf(s)) ? PAST : statusOf(s));
   const stageCls = (stage) => 'g-' + String(stage).replace(/\s/g, '');
   const fmtDay = (d) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ''));
@@ -178,9 +183,9 @@
   }
 
   function renderTabs() {
-    const counts = Object.fromEntries(STATUSES.map((s) => [s, 0]));
-    state.submissions.forEach((s) => counts[statusOf(s)]++);
-    const order = MODE === 'board' ? ['Pending', 'Approved', 'On Hold', 'Rejected', 'All', 'Closed'] : ['Approved', 'Pending', 'On Hold', 'Rejected', 'All'];
+    const counts = Object.fromEntries([...STATUSES, PAST].map((s) => [s, 0]));
+    state.submissions.forEach((s) => counts[tabOf(s)]++);
+    const order = MODE === 'board' ? ['Pending', 'Approved', 'On Hold', 'Rejected', PAST, 'All', 'Closed'] : ['Approved', PAST, 'Pending', 'On Hold', 'Rejected', 'All'];
     $('#tabs').innerHTML = order.map((s) => {
       const n = s === 'All' ? state.submissions.length - counts.Closed : counts[s];
       const dot = s === 'All' ? '' : `<i class="${cls(s)}" style="background:var(--status-color)"></i>`;
@@ -198,11 +203,12 @@
   // Second-level filter by coordination stage, shown on the Approved tab
   function renderStageFilter() {
     const box = $('#stage-filter');
-    if (state.filter !== 'Approved') { box.hidden = true; return; }
-    const approved = state.submissions.filter((s) => statusOf(s) === 'Approved');
-    const count = (g) => (g === 'All' ? approved.length : approved.filter((s) => stageOf(s) === g).length);
+    if (state.filter !== 'Approved' && state.filter !== PAST) { box.hidden = true; return; }
+    const inTab = state.submissions.filter((s) => tabOf(s) === state.filter);
+    const groups = state.filter === PAST ? DONE_STAGES : STAGES.filter((g) => !DONE_STAGES.includes(g));
+    const count = (g) => (g === 'All' ? inTab.length : inTab.filter((s) => stageOf(s) === g).length);
     box.hidden = false;
-    box.innerHTML = ['All', ...STAGES].map((g) =>
+    box.innerHTML = ['All', ...groups].map((g) =>
       `<button class="stage-chip ${g === 'All' ? '' : stageCls(g)}" data-stage="${esc(g)}" aria-pressed="${state.stageFilter === g}">${esc(g)} <b>${count(g)}</b></button>`).join('');
     box.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       state.stageFilter = b.dataset.stage;
@@ -214,8 +220,8 @@
   function visible() {
     const q = state.query.trim().toLowerCase();
     return state.submissions
-      .filter((s) => (state.filter === 'All' ? statusOf(s) !== 'Closed' : statusOf(s) === state.filter))
-      .filter((s) => state.filter !== 'Approved' || state.stageFilter === 'All' || stageOf(s) === state.stageFilter)
+      .filter((s) => (state.filter === 'All' ? statusOf(s) !== 'Closed' : tabOf(s) === state.filter))
+      .filter((s) => state.stageFilter === 'All' || stageOf(s) === state.stageFilter)
       .filter((s) => !q || [s.name, s.email, s.topic, s.description, s.about, s.decidedBy, s.coordinator, s.id].join(' ').toLowerCase().includes(q))
       .sort((a, b) => {
         if (state.sort === 'name') return String(a.name).localeCompare(String(b.name));
@@ -229,7 +235,10 @@
     const items = visible();
     const list = $('#list');
     if (!items.length) {
-      const msg = state.query ? 'No speakers match your search.' : state.filter === 'Pending' ? 'Nothing waiting for a decision. 🎉' : `No ${state.filter.toLowerCase()} speakers yet.`;
+      const msg = state.query ? 'No speakers match your search.' : state.filter === 'Pending' ? 'Nothing waiting for a decision. 🎉'
+        : state.filter === 'Approved' ? 'No approved speakers waiting to be scheduled.'
+        : state.filter === PAST ? 'No past speakers yet. Speakers move here once their coordination is marked Completed or Not proceeding.'
+        : `No ${state.filter.toLowerCase()} speakers yet.`;
       list.innerHTML = `<li class="empty"><strong>All clear</strong>${esc(msg)}</li>`;
       return;
     }
