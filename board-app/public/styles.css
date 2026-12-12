@@ -518,3 +518,21 @@ a { color: var(--purple); }
   animation: rot .7s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 1.6s; } }
+
+/* Phones: no sideways drift */
+html, body { max-width: 100%; overflow-x: hidden; }
+@supports (overflow: clip) { html, body { overflow-x: clip; } }
+img, svg, video { max-width: 100%; }
+@media (max-width: 640px) {
+  /* 16px stops iPhone Safari zooming in when a field is tapped (the zoom is what lets the page slide sideways) */
+  input, select, textarea, .input, .sort { font-size: 16px; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  .topbar { gap: 8px; padding-left: 14px; padding-right: 14px; }
+  .topbar .logo { height: 30px; min-width: 0; flex-shrink: 1; }
+  .topbar .btn { padding-left: 12px; padding-right: 12px; flex: none; }
+  .search-row, .list-head { min-width: 0; }
+  .search { min-width: 0; flex: 1; }
+}
+@media (max-width: 360px) {
+  .who { display: none; }
+}
