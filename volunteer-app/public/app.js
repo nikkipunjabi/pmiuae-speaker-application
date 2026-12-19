@@ -23,6 +23,9 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const cls = (status) => 's-' + String(status || 'Pending').replace(/\s/g, '');
+  // "Closed" is stored in the Sheet; on screen it is called "Archived" (test entries, spam, duplicates)
+  // so it is not mistaken for "finished with this speaker".
+  const label = (st) => (st === 'Closed' ? 'Archived' : st);
   const statusOf = (s) => (STATUSES.includes(s.status) ? s.status : 'Pending');
   // Coordination of approved speakers (volunteers + board)
   const STAGES = ['Not started', 'In communication', 'Session scheduled', 'Completed', 'Not proceeding'];
@@ -281,7 +284,7 @@
     $('#tabs').innerHTML = order.map((s) => {
       const n = s === 'All' ? state.submissions.length - counts.Closed : counts[s];
       const dot = s === 'All' ? '' : `<i class="${cls(s)}" style="background:var(--status-color)"></i>`;
-      return `<button class="tab${s === 'Closed' ? ' tab-quiet' : ''}" data-filter="${s}" aria-pressed="${state.filter === s}"><span class="n">${n}</span><span class="l">${dot}${s}</span></button>`;
+      return `<button class="tab${s === 'Closed' ? ' tab-quiet' : ''}" data-filter="${s}" aria-pressed="${state.filter === s}"><span class="n">${n}</span><span class="l">${dot}${label(s)}</span></button>`;
     }).join('');
     $('#tabs').querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
       state.filter = b.dataset.filter;
@@ -342,7 +345,7 @@
       return `<li><button class="item ${cls(st)}" data-id="${esc(s.id)}" aria-current="${s.id === state.selectedId}" style="animation-delay:${Math.min(i, 12) * 25}ms">
         <div class="row1"><span class="name">${esc(s.name || 'Unnamed')}</span><span class="date">${esc(ago(s.submittedAt))}</span></div>
         <div class="topic">${esc(s.topic || s.description || '—')}</div>
-        <div class="meta"><span class="pill ${cls(st)}">${esc(st)}</span>${st === 'Approved' ? `<span class="chip stage ${stageCls(stageOf(s))}">${esc(stageOf(s))}${stageOf(s) === 'Session scheduled' && s.sessionDate ? ' · ' + esc(fmtDay(s.sessionDate)) : ''}</span>` : ''}${s.mode ? `<span class="chip">${esc(s.mode)}</span>` : ''}${scoreBadge(s)}<span>${esc(s.id)}${by}</span></div>
+        <div class="meta"><span class="pill ${cls(st)}">${esc(label(st))}</span>${st === 'Approved' ? `<span class="chip stage ${stageCls(stageOf(s))}">${esc(stageOf(s))}${stageOf(s) === 'Session scheduled' && s.sessionDate ? ' · ' + esc(fmtDay(s.sessionDate)) : ''}</span>` : ''}${s.mode ? `<span class="chip">${esc(s.mode)}</span>` : ''}${scoreBadge(s)}<span>${esc(s.id)}${by}</span></div>
       </button></li>`;
     }).join('');
     list.querySelectorAll('.item').forEach((b) => b.addEventListener('click', () => select(b.dataset.id)));
@@ -383,7 +386,7 @@
     const decision = st === 'Pending'
       ? `<div class="decision ${cls(st)}"><span class="icon">${icons.clock}</span><div><strong>Awaiting a board decision</strong><div class="when">Submitted ${esc(fmtDate(s.submittedAt, true))}</div></div></div>`
       : `<div class="decision ${cls(st)}"><span class="icon">${statusIcon[st]}</span><div>
-          <strong>${esc(st)}</strong> by <strong>${esc(s.decidedBy || 'Unknown')}</strong>
+          <strong>${esc(label(st))}</strong> by <strong>${esc(s.decidedBy || 'Unknown')}</strong>
           <div class="when">${esc(fmtDate(s.decidedAt, true))}</div>
           ${s.decisionComment ? `<blockquote>${esc(s.decisionComment)}</blockquote>` : ''}
         </div></div>`;
@@ -393,7 +396,7 @@
         <button class="btn btn-ghost back" id="back">${icons.back} All speakers</button>
         <div class="top">
           <div><div class="id">${esc(s.id)} · SUBMITTED ${esc(fmtDate(s.submittedAt).toUpperCase())}</div><h2>${esc(s.name || 'Unnamed')}</h2></div>
-          <span class="pill ${cls(st)}">${esc(st)}</span>
+          <span class="pill ${cls(st)}">${esc(label(st))}</span>
         </div>
         <div class="contacts">
           ${s.email ? `<a class="contact" href="mailto:${esc(s.email)}">${icons.mail}${esc(s.email)}</a>` : ''}
@@ -538,11 +541,11 @@
         c = 'is-coord ' + stageCls(l.to);
       } else if (l.type === 'Review') { verb = `submitted a scorecard · <b>${esc(l.action.replace(/^Scorecard\s*/, ''))}</b>`; c = 's-Comment'; }
       else if (/^Approval \d/.test(l.action)) { verb = `approved (<b>${esc(l.action.replace('Approval ', ''))}</b> approvals needed)`; c = 's-Approved'; }
-      else { verb = l.action === 'Reset to Pending' ? 'moved back to Pending' : `marked as <b>${esc(l.action)}</b>`; c = cls(l.to); }
+      else { verb = l.action === 'Reset to Pending' ? 'moved back to Pending' : (l.action === 'Closed' ? 'archived it <span class="muted">(test / spam / duplicate)</span>' : `marked as <b>${esc(l.action)}</b>`); c = cls(l.to); }
       const role = l.role === 'Volunteer' ? ' <span class="role">Volunteer</span>' : '';
       return `<li class="${c}"><span class="dot"></span>
         <div class="t-head"><b>${esc(l.member)}</b>${role} ${verb}</div>
-        <div class="t-time">${esc(fmtDate(l.timestamp, true))}${l.from && l.from !== l.to ? ` · was ${esc(l.from)}` : ''}</div>
+        <div class="t-time">${esc(fmtDate(l.timestamp, true))}${l.from && l.from !== l.to ? ` · was ${esc(label(l.from))}` : ''}</div>
         ${l.comment ? `<div class="t-comment">${esc(l.comment)}</div>` : ''}</li>`;
     }).join('')}</ul>`;
   }
@@ -588,8 +591,8 @@
         ${btn('Rejected', 'btn-reject', icons.x, 'Reject')}
         <span class="spacer"></span>
         <button class="btn btn-ghost" data-comment>${icons.chat}Comment only</button>
-        ${st !== 'Pending' ? `<button class="btn btn-ghost" data-status="Pending">${st === 'Closed' ? 'Reopen' : 'Reset to pending'}</button>` : ''}
-        ${st !== 'Closed' ? `<button class="btn btn-ghost btn-close" data-status="Closed" title="For test entries, spam or duplicates. Hidden from volunteers.">${icons.archive}Close</button>` : ''}
+        ${st !== 'Pending' ? `<button class="btn btn-ghost" data-status="Pending">${st === 'Closed' ? 'Restore' : 'Reset to pending'}</button>` : ''}
+        ${st !== 'Closed' ? `<button class="btn btn-ghost btn-close" data-status="Closed" title="Only for test entries, spam or duplicates. Hidden from volunteers.">${icons.archive}Archive as spam / test</button>` : ''}
       </div>
       <div class="hint">Signed in as <b>${esc(state.user)}</b> — every action is logged with your name and the time.</div>
     </div>`;
@@ -662,8 +665,11 @@
       Approved: { verb: 'Approve', tone: 'approve', note: 'They will appear in the volunteer app, ready for coordination.' },
       'On Hold': { verb: 'Put on hold', tone: 'hold', note: 'They move to the On Hold tab. You can change this later.' },
       Rejected: { verb: 'Reject', tone: 'reject', note: 'They move to the Rejected tab. You can change this later.' },
-      Pending: { verb: statusOf(s) === 'Closed' ? 'Reopen' : 'Reset to pending', tone: 'approve', note: `This undoes the current decision (${statusOf(s)}).` },
-      Closed: { verb: 'Close', tone: 'reject', note: 'Use this for test entries, spam or duplicates. It moves to the Closed tab and is hidden from volunteers. You can reopen it any time.' },
+      Pending: statusOf(s) === 'Closed'
+        ? { verb: 'Restore', tone: 'approve', note: 'They go back to Pending, ready for a board decision.' }
+        : { verb: 'Reset to pending', tone: 'approve', note: `This undoes the current decision (${statusOf(s)}).` },
+      Closed: { verb: 'Archive', tone: 'reject', title: `Archive ${s.name} as spam, a test or a duplicate?`, confirm: 'Yes, archive',
+        note: 'Only use this for entries that are not real speaker applications. It does not decide anything about the speaker. The entry moves to the Archived tab and is hidden from volunteers. You can restore it any time.' },
     };
     dock.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', async () => {
       const status = b.dataset.status;
@@ -690,9 +696,9 @@
         ? `<p class="m-label">Your comment</p><blockquote>${esc(comment)}</blockquote>`
         : status === 'Rejected' ? '<p class="m-warn">No comment added. Consider saying why, for the record.</p>' : '';
       const ok = await confirmDialog({
-        title: `${a.verb} ${s.name}?`,
+        title: a.title || `${a.verb} ${s.name}?`,
         body: `<p>${esc(a.note)}</p>${scoreHtml}${commentHtml}`,
-        confirmLabel: stillPending ? 'Yes, add my approval' : `Yes, ${a.verb.toLowerCase()}`,
+        confirmLabel: stillPending ? 'Yes, add my approval' : a.confirm || `Yes, ${a.verb.toLowerCase()}`,
         tone: a.tone,
         option: status === 'Approved' && !stillPending ? 'They have already spoken. Move them straight to Past speakers.' : '',
       });
@@ -708,7 +714,7 @@
         }
       }, stillPending ? `Your approval is recorded (${approvalsAfter} of ${need})`
         : alreadySpoke ? `${s.name} approved and moved to Past speakers`
-        : status === 'Pending' ? `${s.name} moved back to Pending` : status === 'Closed' ? `${s.name} closed` : `${s.name} marked as ${status}`);
+        : status === 'Pending' ? `${s.name} moved back to Pending` : status === 'Closed' ? `${s.name} archived` : `${s.name} marked as ${status}`);
     }));
     dock.querySelector('[data-comment]').addEventListener('click', () => {
       const comment = $('#comment').value.trim();
