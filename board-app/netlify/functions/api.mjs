@@ -43,6 +43,7 @@ export default async (req) => {
       if (route === 'decide') {
         payload.status = String(body.status || '');
         payload.expectedStatus = String(body.expectedStatus || '');
+        if (body.pastSpeaker === true) payload.pastSpeaker = true;
       }
       // Scorecard: only the expected fields are passed on; Apps Script validates the values.
       if ((route === 'decide' || route === 'review') && body.review && typeof body.review === 'object') {

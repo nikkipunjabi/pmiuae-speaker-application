@@ -591,6 +591,7 @@
         ${btn('Rejected', 'btn-reject', icons.x, 'Reject')}
         <span class="spacer"></span>
         <button class="btn btn-ghost" data-comment>${icons.chat}Comment only</button>
+        ${st === 'Pending' || st === 'On Hold' ? `<button class="btn btn-ghost" data-past title="For speakers who have already given their session with us">${icons.check}Already spoke</button>` : ''}
         ${st !== 'Pending' ? `<button class="btn btn-ghost" data-status="Pending">${st === 'Closed' ? 'Restore' : 'Reset to pending'}</button>` : ''}
         ${st !== 'Closed' ? `<button class="btn btn-ghost btn-close" data-status="Closed" title="Only for test entries, spam or duplicates. Hidden from volunteers.">${icons.archive}Archive as spam / test</button>` : ''}
       </div>
@@ -700,22 +701,33 @@
         body: `<p>${esc(a.note)}</p>${scoreHtml}${commentHtml}`,
         confirmLabel: stillPending ? 'Yes, add my approval' : a.confirm || `Yes, ${a.verb.toLowerCase()}`,
         tone: a.tone,
-        option: status === 'Approved' && !stillPending ? 'They have already spoken. Move them straight to Past speakers.' : '',
       });
       if (!ok) return;
-      const alreadySpoke = status === 'Approved' && ok.option;
       // send the scorecard with Approve, or with any decision if it was filled in
       const sendCard = (status === 'Approved' && (touched() || !mine)) || (['On Hold', 'Rejected'].includes(status) && touched());
       run(async () => {
-        const res = await api('decide', { method: 'POST', body: JSON.stringify({ id: s.id, status, comment, expectedStatus: statusOf(s), ...(sendCard ? { review: c } : {}) }) });
+        await api('decide', { method: 'POST', body: JSON.stringify({ id: s.id, status, comment, expectedStatus: statusOf(s), ...(sendCard ? { review: c } : {}) }) });
         delete state.drafts[s.id];
-        if (alreadySpoke && !res.stillPending) {
-          await api('stage', { method: 'POST', body: JSON.stringify({ id: s.id, stage: 'Completed', note: 'Already spoken, marked at approval', expectedStage: stageOf(s) }) });
-        }
       }, stillPending ? `Your approval is recorded (${approvalsAfter} of ${need})`
-        : alreadySpoke ? `${s.name} approved and moved to Past speakers`
         : status === 'Pending' ? `${s.name} moved back to Pending` : status === 'Closed' ? `${s.name} archived` : `${s.name} marked as ${status}`);
     }));
+    // Speakers who have already given their session: recorded as approved and sent
+    // straight to Past speakers, without a scorecard. Separate from Approve on purpose.
+    dock.querySelector('[data-past]')?.addEventListener('click', async () => {
+      const comment = $('#comment').value.trim();
+      const ok = await confirmDialog({
+        title: `Mark ${s.name} as a past speaker?`,
+        body: `<p>Use this only for speakers who have <b>already given their session</b> with us. They go straight to the <b>Past speakers</b> tab, not to Approved, and no scorecard is needed.</p>${comment ? `<p class="m-label">Your comment</p><blockquote>${esc(comment)}</blockquote>` : ''}`,
+        confirmLabel: 'Yes, move to Past speakers',
+        tone: 'approve',
+      });
+      if (!ok) return;
+      run(async () => {
+        await api('decide', { method: 'POST', body: JSON.stringify({ id: s.id, status: 'Approved', pastSpeaker: true, comment, expectedStatus: statusOf(s) }) });
+        await api('stage', { method: 'POST', body: JSON.stringify({ id: s.id, stage: 'Completed', note: 'Already spoke before this app (marked as past speaker)', expectedStage: stageOf(s) }) });
+        delete state.drafts[s.id];
+      }, `${s.name} moved to Past speakers`);
+    });
     dock.querySelector('[data-comment]').addEventListener('click', () => {
       const comment = $('#comment').value.trim();
       if (!comment) { toast('Write a comment first', true); $('#comment').focus(); return; }

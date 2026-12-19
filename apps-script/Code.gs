@@ -310,6 +310,8 @@ function decide_(body) {
   var member = requireMember_(body);
   var comment = String(body.comment || '').trim().slice(0, 4000);
   var card = body.review ? cleanReview_(body.review) : null;
+  // "Already spoke": bookkeeping for speakers who have given their session; no scorecard or approval count.
+  var past = body.pastSpeaker === true && status === 'Approved';
 
   return withLock_(function () {
     var sh = sheet_(SUBMISSIONS_SHEET, SUB_HEADERS);
@@ -329,14 +331,14 @@ function decide_(body) {
     }
     if (status === 'Approved' || status === 'On Hold' || status === 'Rejected') {
       var mine = findReview_(body.id, member);
-      if (status === 'Approved' && (!mine || !mine.complete)) {
+      if (status === 'Approved' && !past && (!mine || !mine.complete)) {
         return { ok: false, conflict: true, error: 'Please score all four criteria in your scorecard before approving.' };
       }
       if (mine) setVote_(mine.row, status);
     }
     if (status === 'Pending') clearVotes_(body.id); // a reset starts the approval count again
 
-    if (status === 'Approved') {
+    if (status === 'Approved' && !past) {
       var need = settings_().requiredApprovals;
       var have = countVotes_(body.id, 'Approved');
       if (have < need) {
@@ -352,7 +354,7 @@ function decide_(body) {
       set('decidedBy', member); set('decidedAt', now); set('decisionComment', comment);
     }
     summarise_(sh, idx, found.row, body.id);
-    var action = status === 'Pending' ? 'Reset to Pending' : status;
+    var action = status === 'Pending' ? 'Reset to Pending' : past ? 'Approved (already spoke)' : status;
     log_([now, body.id, name, member, 'Board', 'Decision', action, comment, prev, status]);
     return { ok: true };
   });
