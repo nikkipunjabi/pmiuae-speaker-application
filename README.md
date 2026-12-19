@@ -142,6 +142,11 @@ Notes:
 - If two members act on the same speaker at the same moment, the second one is told it has just changed and sees the latest version, so nothing is silently overwritten.
 - Every action goes into the **Activity Log** tab of the Sheet: time, member, action, comment, and the status before and after.
 
+**Direct links (both apps)**
+- Every speaker has their own link, e.g. `https://pmiuae-speaker-registration.netlify.app/#SPK-0068`. The address bar updates as you open speakers, and **Copy link** on a speaker copies it.
+- Opening a link goes straight to that speaker, in whichever tab they're in. If you're signed out, you sign in first and then land on the speaker. The phone's back button returns to the previous speaker.
+- Links only open for people who can sign in. Volunteers can't open board-only (archived) entries.
+
 **Volunteer app**
 - Opens on **Approved** speakers. Each card shows who approved it and the current coordination stage. Chips above the list filter by stage, e.g. everyone still *Not started*.
 - The detail page shows the approver, the date, the approval comment and the speaker's contact details. It also shows a **Speaker coordination** tracker.
