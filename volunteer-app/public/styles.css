@@ -600,3 +600,7 @@ img, svg, video { max-width: 100%; }
   .rv-total { margin-left: 0; width: 100%; }
   .sc-foot .btn { width: 100%; justify-content: center; }
 }
+
+/* Copy link button, styled like the contact chips */
+button.contact { font: inherit; font-size: 13px; cursor: pointer; background: #fff; }
+.copy-link { color: var(--purple); }

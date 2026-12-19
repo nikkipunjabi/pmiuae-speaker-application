@@ -74,6 +74,7 @@
     refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg>',
     chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
     archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></svg>',
+    link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.1 0l-3 3a5 5 0 0 0 7.1 7.1l1.7-1.7"/></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>',
   };
   const statusIcon = { Approved: icons.check, Rejected: icons.x, 'On Hold': icons.pause, Pending: icons.clock, Closed: icons.archive };
@@ -213,6 +214,7 @@
     $('#who-name').textContent = state.user;
     $('#who-avatar').textContent = initials(state.user);
     await load();
+    openFromHash(); // a shared link survives sign-in
   }
 
   $('#login-form').addEventListener('submit', async (e) => {
@@ -361,7 +363,42 @@
     return '';
   }
 
-  function select(id) {
+  /* ---------- direct links: …/#SPK-0068 opens that speaker ---------- */
+  const idFromHash = () => {
+    const m = /^#\/?(SPK-\d+)$/i.exec(decodeURIComponent(location.hash || ''));
+    return m ? m[1].toUpperCase() : null;
+  };
+  const linkFor = (id) => location.origin + location.pathname + '#' + id;
+  function setHash(id, push) {
+    const url = id ? '#' + id : location.pathname + location.search;
+    if ((idFromHash() || null) === (id || null)) return;
+    history[push ? 'pushState' : 'replaceState'](null, '', url);
+  }
+  // Opens the speaker named in the link, switching to the tab they are in.
+  function openFromHash() {
+    const id = idFromHash();
+    if (!id) { if (state.selectedId) select(null, { fromHash: true }); return; }
+    if (!state.submissions.length) return; // not loaded yet; load() calls this again
+    const s = state.submissions.find((x) => x.id === id);
+    if (!s) {
+      toast(MODE === 'board' ? `Speaker ${id} was not found. They may have been removed.` : `Speaker ${id} is not available.`, true);
+      setHash(null, false);
+      return;
+    }
+    state.filter = tabOf(s);
+    state.stageFilter = 'All';
+    state.query = ''; state.format = '';
+    if ($('#search')) $('#search').value = '';
+    if ($('#format')) $('#format').value = '';
+    renderTabs(); renderStageFilter();
+    select(id, { fromHash: true });
+    document.querySelector(`#list [data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+  window.addEventListener('popstate', () => { if (state.user) openFromHash(); });
+  window.addEventListener('hashchange', () => { if (state.user) openFromHash(); });
+
+  function select(id, { fromHash = false } = {}) {
+    if (!fromHash) setHash(id, true);
     state.selectedId = id;
     appView.classList.toggle('has-selection', !!id);
     renderList();
@@ -402,6 +439,7 @@
           ${s.email ? `<a class="contact" href="mailto:${esc(s.email)}">${icons.mail}${esc(s.email)}</a>` : ''}
           ${s.phone ? `<a class="contact" href="tel:${esc(String(s.phone).replace(/[^\d+]/g, ''))}">${icons.phone}${esc(s.phone)}</a>` : ''}
           ${linkedin ? `<a class="contact" href="${esc(linkedin)}" target="_blank" rel="noopener noreferrer">${icons.linkedin}LinkedIn</a>` : ''}
+          <button type="button" class="contact copy-link" id="copy-link" title="Copy a direct link to this speaker">${icons.link}Copy link</button>
         </div>
       </div>
       ${decision}
@@ -425,6 +463,15 @@
       ${MODE === 'board' ? renderDock(st, s) : ''}`;
 
     $('#back')?.addEventListener('click', () => select(null));
+    $('#copy-link')?.addEventListener('click', async () => {
+      const url = linkFor(s.id);
+      try {
+        await navigator.clipboard.writeText(url);
+        toast('Link copied. Paste it anywhere to open this speaker.');
+      } catch {
+        window.prompt('Copy this link:', url);
+      }
+    });
     if (MODE === 'board') wireDock(s);
     if (st === 'Approved') wireCoordination(s);
   }
