@@ -9,6 +9,9 @@
  *  - The Volunteer app (Netlify) can read, and can update only the
  *    coordination stage of APPROVED speakers (never the board decision).
  *  - Every decision, comment and stage change is appended to the "Activity Log" tab.
+ *  - Board scorecards (4 criteria + event suitability) go to the "Reviews" tab,
+ *    one row per board member per speaker. Up to 3 board members review each
+ *    speaker; REQUIRED_APPROVALS of them (default 1) must approve.
  *
  * Access is controlled by three secret keys kept in Script Properties:
  *   FORM_KEY       – sent by RSForm with each submission
@@ -19,6 +22,31 @@
 
 var SUBMISSIONS_SHEET = 'Submissions';
 var LOG_SHEET = 'Activity Log';
+var REVIEWS_SHEET = 'Reviews';
+
+/* ---------------- Board review rules ---------------- */
+var MAX_REVIEWERS = 3;
+// How many board members must approve before a speaker becomes Approved (1–3).
+// Change it here, or without redeploying via Script Properties › REQUIRED_APPROVALS.
+var REQUIRED_APPROVALS = 1;
+var CRITERIA = [
+  ['relevance',     'Topic relevance'],
+  ['expertise',     'Expertise & experience'],
+  ['value',         'Audience value'],
+  ['communication', 'Communication & engagement']
+];
+var FORMATS = [
+  ['f2f',      'Face-to-face'],
+  ['webinar',  'Webinar'],
+  ['panel',    'Panel discussion'],
+  ['workshop', 'Industry workshop']
+];
+var SUITABILITY = ['Yes', 'Maybe', 'No'];
+var REVIEW_HEADERS = ['Timestamp', 'Submission ID', 'Speaker', 'Reviewer', 'Vote']
+  .concat(CRITERIA.map(function (c) { return c[1]; }))
+  .concat(['Total', 'Recommendation'])
+  .concat(FORMATS.map(function (f) { return f[1]; }))
+  .concat(['Comment']);
 
 var COLS = {
   id: 'ID',
@@ -42,6 +70,11 @@ var COLS = {
   coordinator: 'Coordinator',
   stageUpdatedAt: 'Stage Updated At',
   coordinationNote: 'Coordination Note',
+  reviewCount: 'Reviews',
+  approvals: 'Approvals',
+  avgScore: 'Average Score',
+  recommendation: 'Recommendation',
+  suitableFor: 'Suitable For',
   raw: 'Raw Data'
 };
 var SUB_HEADERS = Object.keys(COLS).map(function (k) { return COLS[k]; });
@@ -93,6 +126,7 @@ function doPost(e) {
 function setup() {
   sheet_(SUBMISSIONS_SHEET, SUB_HEADERS);
   sheet_(LOG_SHEET, LOG_HEADERS);
+  sheet_(REVIEWS_SHEET, REVIEW_HEADERS);
   var props = PropertiesService.getScriptProperties();
   ['FORM_KEY', 'BOARD_KEY', 'VOLUNTEER_KEY'].forEach(function (k) {
     if (!props.getProperty(k)) props.setProperty(k, Utilities.getUuid().replace(/-/g, ''));
@@ -193,9 +227,14 @@ function handleApi_(body) {
         // Closed entries (tests, spam, duplicates) are invisible to volunteers.
         var closed = {};
         subs = subs.filter(function (s) { if (s.status === 'Closed') { closed[s.id] = true; return false; } return true; });
-        return { ok: true, submissions: subs, log: listLog_(role).filter(function (l) { return !closed[l.submissionId]; }) };
+        // Volunteers see the recommendation and suitable formats, never scores.
+        subs.forEach(function (s) { s.avgScore = ''; s.approvals = ''; });
+        return { ok: true, submissions: subs, log: listLog_(role).filter(function (l) { return !closed[l.submissionId]; }), settings: settings_() };
       }
-      return { ok: true, submissions: subs, log: listLog_(role) };
+      return { ok: true, submissions: subs, log: listLog_(role), reviews: listReviews_(), settings: settings_() };
+    case 'review':
+      if (role !== 'board') throw new Error('Only board members can do this');
+      return review_(body);
     case 'stage':
       return stage_(body, role);
     case 'decide':
@@ -259,7 +298,7 @@ function listLog_(role) {
       comment: get(v, 'Comment'), from: get(v, 'From'), to: get(v, 'To')
     };
     if (!item.submissionId) continue;
-    if (role !== 'board' && item.type === 'Comment') continue;
+    if (role !== 'board' && (item.type === 'Comment' || item.type === 'Review')) continue;
     out.push(item);
   }
   return out;
@@ -270,6 +309,7 @@ function decide_(body) {
   if (STATUSES.indexOf(status) === -1) throw new Error('Invalid status');
   var member = requireMember_(body);
   var comment = String(body.comment || '').trim().slice(0, 4000);
+  var card = body.review ? cleanReview_(body.review) : null;
 
   return withLock_(function () {
     var sh = sheet_(SUBMISSIONS_SHEET, SUB_HEADERS);
@@ -280,14 +320,38 @@ function decide_(body) {
       return { ok: false, conflict: true, error: 'This speaker was just updated to "' + prev + '" by someone else. Refresh to see the latest.' };
     }
     var now = new Date();
+    var name = String(found.values[idx[COLS.name]] || '');
     var set = function (field, value) { sh.getRange(found.row, idx[COLS[field]] + 1).setValue(cellSafe_(value)); };
+
+    if (card) {
+      saveReview_(body.id, name, member, card, comment, now);
+      log_([now, body.id, name, member, 'Board', 'Review', card.complete ? 'Scorecard ' + card.total + '/20 · ' + bandOf_(card.total) : 'Scorecard (partly filled)', '', prev, prev]);
+    }
+    if (status === 'Approved' || status === 'On Hold' || status === 'Rejected') {
+      var mine = findReview_(body.id, member);
+      if (status === 'Approved' && (!mine || !mine.complete)) {
+        return { ok: false, conflict: true, error: 'Please score all four criteria in your scorecard before approving.' };
+      }
+      if (mine) setVote_(mine.row, status);
+    }
+    if (status === 'Pending') clearVotes_(body.id); // a reset starts the approval count again
+
+    if (status === 'Approved') {
+      var need = settings_().requiredApprovals;
+      var have = countVotes_(body.id, 'Approved');
+      if (have < need) {
+        summarise_(sh, idx, found.row, body.id);
+        log_([now, body.id, name, member, 'Board', 'Decision', 'Approval ' + have + ' of ' + need, comment, prev, prev]);
+        return { ok: true, approvals: have, required: need, stillPending: true };
+      }
+    }
     set('status', status);
     if (status === 'Pending') {
       set('decidedBy', ''); set('decidedAt', ''); set('decisionComment', '');
     } else {
       set('decidedBy', member); set('decidedAt', now); set('decisionComment', comment);
     }
-    var name = String(found.values[idx[COLS.name]] || '');
+    summarise_(sh, idx, found.row, body.id);
     var action = status === 'Pending' ? 'Reset to Pending' : status;
     log_([now, body.id, name, member, 'Board', 'Decision', action, comment, prev, status]);
     return { ok: true };
@@ -342,6 +406,173 @@ function stage_(body, role) {
     set('coordinationNote', cellSafe_(note)); // the note belongs to this update
     var action = noteOnly ? 'Note' : stage + (date && stage === 'Session scheduled' ? ' (' + date + ')' : '');
     log_([now, body.id, String(found.values[idx[COLS.name]] || ''), member, role === 'board' ? 'Board' : 'Volunteer', 'Coordination', action, note, prev, next]);
+    return { ok: true };
+  });
+}
+
+/* ---------------- Board reviews (scorecards) ---------------- */
+
+function settings_() {
+  var p = parseInt(PropertiesService.getScriptProperties().getProperty('REQUIRED_APPROVALS') || REQUIRED_APPROVALS, 10);
+  if (!(p >= 1)) p = 1;
+  return { requiredApprovals: Math.min(p, MAX_REVIEWERS), maxReviewers: MAX_REVIEWERS };
+}
+
+function bandOf_(total) {
+  if (total >= 17) return 'Highly recommended';
+  if (total >= 14) return 'Recommended';
+  if (total >= 10) return 'Consider';
+  return 'Not recommended';
+}
+
+/** Validates a scorecard from the app. Unscored criteria stay blank. */
+function cleanReview_(r) {
+  var out = { scores: {}, suit: {} };
+  CRITERIA.forEach(function (c) {
+    var v = parseInt(r && r.scores && r.scores[c[0]], 10);
+    out.scores[c[0]] = v >= 1 && v <= 5 ? v : '';
+  });
+  FORMATS.forEach(function (f) {
+    var v = String((r && r.suitability && r.suitability[f[0]]) || '');
+    out.suit[f[0]] = SUITABILITY.indexOf(v) !== -1 ? v : '';
+  });
+  var filled = CRITERIA.filter(function (c) { return out.scores[c[0]] !== ''; });
+  if (!filled.length && !FORMATS.some(function (f) { return out.suit[f[0]]; })) throw new Error('The scorecard is empty');
+  out.complete = filled.length === CRITERIA.length;
+  out.total = out.complete ? filled.reduce(function (t, c) { return t + out.scores[c[0]]; }, 0) : '';
+  return out;
+}
+
+function reviewRows_() {
+  var sh = sheet_(REVIEWS_SHEET, REVIEW_HEADERS);
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+  var ix = {};
+  head.forEach(function (h, i) { ix[h] = i; });
+  return { sh: sh, ix: ix, values: sh.getDataRange().getValues() };
+}
+
+function findReview_(id, member) {
+  var t = reviewRows_();
+  for (var r = 1; r < t.values.length; r++) {
+    var v = t.values[r];
+    if (String(v[t.ix['Submission ID']]) === String(id) && String(v[t.ix['Reviewer']]) === member) {
+      return { row: r + 1, complete: v[t.ix['Total']] !== '' && v[t.ix['Total']] !== null };
+    }
+  }
+  return null;
+}
+
+function reviewersOf_(id) {
+  var t = reviewRows_();
+  var out = [];
+  for (var r = 1; r < t.values.length; r++) {
+    if (String(t.values[r][t.ix['Submission ID']]) === String(id)) out.push(String(t.values[r][t.ix['Reviewer']]));
+  }
+  return out;
+}
+
+/** One row per board member per speaker: a new scorecard replaces their earlier one. */
+function saveReview_(id, name, member, card, comment, now) {
+  var existing = findReview_(id, member);
+  if (!existing && reviewersOf_(id).length >= MAX_REVIEWERS) {
+    throw new Error(MAX_REVIEWERS + ' board members have already reviewed this speaker.');
+  }
+  var t = reviewRows_();
+  var row = REVIEW_HEADERS.map(function () { return ''; });
+  var put = function (h, v) { row[REVIEW_HEADERS.indexOf(h)] = v; };
+  put('Timestamp', now); put('Submission ID', id); put('Speaker', name); put('Reviewer', member);
+  CRITERIA.forEach(function (c) { put(c[1], card.scores[c[0]]); });
+  put('Total', card.total);
+  put('Recommendation', card.complete ? bandOf_(card.total) : '');
+  FORMATS.forEach(function (f) { put(f[1], card.suit[f[0]]); });
+  put('Comment', comment || '');
+  if (existing) {
+    put('Vote', t.values[existing.row - 1][t.ix['Vote']] || ''); // keep their vote
+    // write by header name so hand-added columns in the tab are left alone
+    REVIEW_HEADERS.forEach(function (h, i) {
+      if (t.ix[h] !== undefined) t.sh.getRange(existing.row, t.ix[h] + 1).setValue(cellSafe_(row[i]));
+    });
+  } else {
+    var full = new Array(Math.max(t.sh.getLastColumn(), REVIEW_HEADERS.length)).fill('');
+    REVIEW_HEADERS.forEach(function (h, i) { full[t.ix[h]] = row[i]; });
+    t.sh.appendRow(full.map(cellSafe_));
+  }
+}
+
+function setVote_(row, vote) {
+  var t = reviewRows_();
+  t.sh.getRange(row, t.ix['Vote'] + 1).setValue(vote);
+}
+
+function clearVotes_(id) {
+  var t = reviewRows_();
+  for (var r = 1; r < t.values.length; r++) {
+    if (String(t.values[r][t.ix['Submission ID']]) === String(id) && t.values[r][t.ix['Vote']]) {
+      t.sh.getRange(r + 1, t.ix['Vote'] + 1).setValue('');
+    }
+  }
+}
+
+function countVotes_(id, vote) {
+  var t = reviewRows_();
+  var n = 0;
+  for (var r = 1; r < t.values.length; r++) {
+    if (String(t.values[r][t.ix['Submission ID']]) === String(id) && String(t.values[r][t.ix['Vote']]) === vote) n++;
+  }
+  return n;
+}
+
+function listReviews_() {
+  var t = reviewRows_();
+  var out = [];
+  for (var r = 1; r < t.values.length; r++) {
+    var v = t.values[r];
+    var g = function (h) { return t.ix[h] === undefined ? '' : serialize_(v[t.ix[h]]); };
+    if (!g('Submission ID')) continue;
+    var item = { submissionId: g('Submission ID'), reviewer: g('Reviewer'), vote: g('Vote'), timestamp: g('Timestamp'),
+      total: g('Total'), recommendation: g('Recommendation'), comment: g('Comment'), scores: {}, suitability: {} };
+    CRITERIA.forEach(function (c) { item.scores[c[0]] = g(c[1]); });
+    FORMATS.forEach(function (f) { item.suitability[f[0]] = g(f[1]); });
+    out.push(item);
+  }
+  return out;
+}
+
+/** Writes the speaker's review summary into the Submissions row (readable in the Sheet). */
+function summarise_(sh, idx, row, id) {
+  var mine = listReviews_().filter(function (r) { return r.submissionId === String(id); });
+  var totals = mine.filter(function (r) { return r.total !== ''; }).map(function (r) { return Number(r.total); });
+  var avg = totals.length ? Math.round(totals.reduce(function (a, b) { return a + b; }, 0) / totals.length * 10) / 10 : '';
+  var suitable = [];
+  FORMATS.forEach(function (f) {
+    var answers = mine.map(function (r) { return r.suitability[f[0]]; });
+    if (answers.indexOf('Yes') !== -1) suitable.push(f[1]);
+    else if (answers.indexOf('Maybe') !== -1) suitable.push(f[1] + ' (maybe)');
+  });
+  var set = function (field, value) { if (idx[COLS[field]] !== undefined) sh.getRange(row, idx[COLS[field]] + 1).setValue(value); };
+  set('reviewCount', mine.length ? mine.length : '');
+  set('approvals', mine.filter(function (r) { return r.vote === 'Approved'; }).length || '');
+  set('avgScore', avg);
+  set('recommendation', avg === '' ? '' : bandOf_(avg));
+  set('suitableFor', suitable.join(', '));
+}
+
+/** Save or update a scorecard without changing the speaker's status. */
+function review_(body) {
+  var member = requireMember_(body);
+  var card = cleanReview_(body.review || {});
+  var comment = String(body.comment || '').trim().slice(0, 4000);
+  return withLock_(function () {
+    var sh = sheet_(SUBMISSIONS_SHEET, SUB_HEADERS);
+    var idx = headerIndex_(sh);
+    var found = findRow_(sh, idx, body.id);
+    var name = String(found.values[idx[COLS.name]] || '');
+    var st = String(found.values[idx[COLS.status]] || 'Pending');
+    var now = new Date();
+    saveReview_(body.id, name, member, card, comment, now);
+    summarise_(sh, idx, found.row, body.id);
+    var label = card.complete ? 'Scorecard ' + card.total + '/20 · ' + bandOf_(card.total) : 'Scorecard (partly filled)';
+    log_([now, body.id, name, member, 'Board', 'Review', label, comment, st, st]);
     return { ok: true };
   });
 }

@@ -9,10 +9,14 @@ import { fileURLToPath } from 'node:url';
 import { startFakeGas, KEYS } from './fake-gas.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const GAS_PORT = +process.env.GAS_PORT || 8787;
+const BOARD_PORT = +process.env.BOARD_PORT || 8888;
+const VOL_PORT = +process.env.VOL_PORT || 8889;
+const GAS = `http://localhost:${GAS_PORT}/exec`;
 const BOARD = ['Joelle', 'Jamna', 'Hakim', 'Nida', 'Abubaker', 'Saleem', 'Nikki', 'Amina'];
 
 Object.assign(process.env, {
-  APPS_SCRIPT_URL: 'http://localhost:8787/exec',
+  APPS_SCRIPT_URL: GAS,
   BOARD_KEY: KEYS.BOARD_KEY,
   VOLUNTEER_KEY: KEYS.VOLUNTEER_KEY,
   SESSION_SECRET: 'local-dev-session-secret-0123456789',
@@ -20,7 +24,7 @@ Object.assign(process.env, {
   VOLUNTEER_USERS: 'Sara:volunteer,Omar:volunteer',
 });
 
-await startFakeGas(8787);
+await startFakeGas(GAS_PORT);
 await seed();
 
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
@@ -47,8 +51,8 @@ async function serve(appDir, port) {
   console.log(`${appDir} → http://localhost:${port}`);
 }
 
-await serve('board-app', 8888);
-await serve('volunteer-app', 8889);
+await serve('board-app', BOARD_PORT);
+await serve('volunteer-app', VOL_PORT);
 
 // Sample submissions, posted the way RSForm Silent Post would (form-encoded).
 async function seed() {
@@ -71,10 +75,11 @@ async function seed() {
   for (const p of people) {
     const form = new URLSearchParams({ secret: KEYS.FORM_KEY });
     for (const [k, v] of Object.entries(p)) form.set(`form[${k}]`, v);
-    const r = await fetch('http://localhost:8787/exec', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form });
+    const r = await fetch(GAS, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form });
     console.log('seed', p.FullName, await r.text());
   }
   // one approved speaker so the volunteer view is not empty
-  const gas = (body) => fetch('http://localhost:8787/exec', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify(body) }).then((r) => r.json());
-  console.log('seed approve', await gas({ action: 'decide', key: KEYS.BOARD_KEY, id: 'SPK-0001', status: 'Approved', member: 'Joelle', comment: 'Great fit for the public-sector track.' }));
+  const gas = (body) => fetch(GAS, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify(body) }).then((r) => r.json());
+  console.log('seed approve', await gas({ action: 'decide', key: KEYS.BOARD_KEY, id: 'SPK-0001', status: 'Approved', member: 'Joelle', comment: 'Great fit for the public-sector track.',
+    review: { scores: { relevance: 5, expertise: 5, value: 4, communication: 4 }, suitability: { webinar: 'Yes', f2f: 'Maybe', panel: 'Yes' } } }));
 }

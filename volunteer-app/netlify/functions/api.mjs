@@ -28,7 +28,7 @@ export default async (req) => {
 
     if (route === 'submissions' && req.method === 'GET') {
       const data = await callBackend({ action: 'list' });
-      return json({ ok: true, submissions: data.submissions, log: data.log || [] });
+      return json({ ok: true, submissions: data.submissions, log: data.log || [], settings: data.settings || {} });
     }
 
     if (route === 'stage' && req.method === 'POST') {

@@ -13,6 +13,10 @@
     sort: 'newest',
     selectedId: null,
     stageFilter: 'All',
+    format: '',
+    reviews: [],
+    settings: { requiredApprovals: 1, maxReviewers: 3 },
+    drafts: {}, // unsaved scorecards and comments, kept across refreshes
     busy: false,
   };
 
@@ -28,6 +32,25 @@
   const PAST = 'Past speakers';
   const DONE_STAGES = ['Completed', 'Not proceeding'];
   const tabOf = (s) => (statusOf(s) === 'Approved' && DONE_STAGES.includes(stageOf(s)) ? PAST : statusOf(s));
+  // Board scorecard (agreed criteria) and event suitability
+  const CRITERIA = [
+    ['relevance', 'Topic relevance', 'Relevance to PMI, project management, leadership, business or industry topics'],
+    ['expertise', 'Expertise & experience', 'Knowledge, professional experience and credibility in the subject'],
+    ['value', 'Audience value', 'Practical insights, learning value and takeaways for attendees'],
+    ['communication', 'Communication & engagement', 'Ability to communicate clearly, engage an audience and deliver'],
+  ];
+  const FORMATS = [
+    ['f2f', 'Face-to-face', 'Stage presence, audience engagement, delivering in person'],
+    ['webinar', 'Webinar', 'Communicating well online, focused content'],
+    ['panel', 'Panel discussion', 'Sharing perspectives, interacting with other speakers'],
+    ['workshop', 'Industry workshop', 'Hands-on expertise, facilitating interactive learning'],
+  ];
+  const SUIT = ['Yes', 'Maybe', 'No'];
+  const bandOf = (t) => (t >= 17 ? 'Highly recommended' : t >= 14 ? 'Recommended' : t >= 10 ? 'Consider' : 'Not recommended');
+  const bandCls = (b) => 'b-' + String(b || '').replace(/\s/g, '');
+  const reviewsOf = (s) => state.reviews.filter((r) => r.submissionId === s.id);
+  const myReview = (s) => reviewsOf(s).find((r) => r.reviewer === state.user);
+  const fmtScore = (n) => String(Math.round(Number(n) * 10) / 10);
   const stageCls = (stage) => 'g-' + String(stage).replace(/\s/g, '');
   const fmtDay = (d) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ''));
@@ -221,6 +244,8 @@
   $('#refresh').addEventListener('click', () => load(true));
   $('#search').addEventListener('input', (e) => { state.query = e.target.value; renderList(); });
   $('#sort').addEventListener('change', (e) => { state.sort = e.target.value; renderList(); });
+  if (MODE === 'board') $('#sort').insertAdjacentHTML('beforeend', '<option value="score">Highest score</option>');
+  $('#format').addEventListener('change', (e) => { state.format = e.target.value; renderList(); });
 
   async function load(announce = false) {
     const btn = $('#refresh');
@@ -230,6 +255,8 @@
       const data = await api('submissions');
       state.submissions = data.submissions || [];
       state.log = data.log || [];
+      state.reviews = data.reviews || [];
+      state.settings = { requiredApprovals: 1, maxReviewers: 3, ...(data.settings || {}) };
       renderAll();
       if (announce) toast('Up to date');
     } catch (ex) {
@@ -287,9 +314,11 @@
     return state.submissions
       .filter((s) => (state.filter === 'All' ? statusOf(s) !== 'Closed' : tabOf(s) === state.filter))
       .filter((s) => state.stageFilter === 'All' || stageOf(s) === state.stageFilter)
+      .filter((s) => !state.format || String(s.suitableFor || '').split(/,\s*/).some((f) => f.replace(' (maybe)', '') === state.format))
       .filter((s) => !q || [s.name, s.email, s.topic, s.description, s.about, s.decidedBy, s.coordinator, s.id].join(' ').toLowerCase().includes(q))
       .sort((a, b) => {
         if (state.sort === 'name') return String(a.name).localeCompare(String(b.name));
+        if (state.sort === 'score') return (Number(b.avgScore) || 0) - (Number(a.avgScore) || 0);
         const da = new Date(a.submittedAt).getTime() || 0;
         const db = new Date(b.submittedAt).getTime() || 0;
         return state.sort === 'oldest' ? da - db : db - da;
@@ -300,7 +329,7 @@
     const items = visible();
     const list = $('#list');
     if (!items.length) {
-      const msg = state.query ? 'No speakers match your search.' : state.filter === 'Pending' ? 'Nothing waiting for a decision. 🎉'
+      const msg = state.format ? `No speakers here are marked suitable for ${state.format} yet.` : state.query ? 'No speakers match your search.' : state.filter === 'Pending' ? 'Nothing waiting for a decision. 🎉'
         : state.filter === 'Approved' ? 'No approved speakers waiting to be scheduled.'
         : state.filter === PAST ? 'No past speakers yet. Speakers move here once their coordination is marked Completed or Not proceeding.'
         : `No ${state.filter.toLowerCase()} speakers yet.`;
@@ -313,10 +342,20 @@
       return `<li><button class="item ${cls(st)}" data-id="${esc(s.id)}" aria-current="${s.id === state.selectedId}" style="animation-delay:${Math.min(i, 12) * 25}ms">
         <div class="row1"><span class="name">${esc(s.name || 'Unnamed')}</span><span class="date">${esc(ago(s.submittedAt))}</span></div>
         <div class="topic">${esc(s.topic || s.description || '—')}</div>
-        <div class="meta"><span class="pill ${cls(st)}">${esc(st)}</span>${st === 'Approved' ? `<span class="chip stage ${stageCls(stageOf(s))}">${esc(stageOf(s))}${stageOf(s) === 'Session scheduled' && s.sessionDate ? ' · ' + esc(fmtDay(s.sessionDate)) : ''}</span>` : ''}${s.mode ? `<span class="chip">${esc(s.mode)}</span>` : ''}<span>${esc(s.id)}${by}</span></div>
+        <div class="meta"><span class="pill ${cls(st)}">${esc(st)}</span>${st === 'Approved' ? `<span class="chip stage ${stageCls(stageOf(s))}">${esc(stageOf(s))}${stageOf(s) === 'Session scheduled' && s.sessionDate ? ' · ' + esc(fmtDay(s.sessionDate)) : ''}</span>` : ''}${s.mode ? `<span class="chip">${esc(s.mode)}</span>` : ''}${scoreBadge(s)}<span>${esc(s.id)}${by}</span></div>
       </button></li>`;
     }).join('');
     list.querySelectorAll('.item').forEach((b) => b.addEventListener('click', () => select(b.dataset.id)));
+  }
+
+  // Board: average score and review count. Volunteers: the recommendation only.
+  function scoreBadge(s) {
+    if (MODE === 'board' && s.avgScore !== '' && s.avgScore != null) {
+      return `<span class="score ${bandCls(s.recommendation)}" title="${esc(s.recommendation)} · ${esc(s.reviewCount)} of ${state.settings.maxReviewers} reviews">${esc(fmtScore(s.avgScore))}<small>/20</small></span>`;
+    }
+    if (MODE === 'board' && s.reviewCount) return `<span class="score">${esc(s.reviewCount)}/${state.settings.maxReviewers} reviews</span>`;
+    if (MODE !== 'board' && s.recommendation) return `<span class="score ${bandCls(s.recommendation)}">${esc(s.recommendation)}</span>`;
+    return '';
   }
 
   function select(id) {
@@ -364,6 +403,7 @@
       </div>
       ${decision}
       ${st === 'Approved' ? renderCoordination(s) : ''}
+      ${renderReviews(s)}
       <div class="d-body">
         <div class="section"><h3>What they’d like to talk about</h3>${s.topic ? `<p class="lead">${esc(s.topic)}</p>` : paragraphs('')}</div>
         <div class="section"><h3>Topic, key message &amp; takeaways</h3>${paragraphs(s.description)}</div>
@@ -379,11 +419,44 @@
           : '<p class="muted">No video shared</p>'}</div>
         <div class="section"><h3>Activity</h3>${renderTimeline(history)}</div>
       </div>
-      ${MODE === 'board' ? renderDock(st) : ''}`;
+      ${MODE === 'board' ? renderDock(st, s) : ''}`;
 
     $('#back')?.addEventListener('click', () => select(null));
     if (MODE === 'board') wireDock(s);
     if (st === 'Approved') wireCoordination(s);
+  }
+
+  function suitChips(text) {
+    const parts = String(text || '').split(/,\s*/).filter(Boolean);
+    if (!parts.length) return '';
+    return parts.map((p) => `<span class="fmt${/\(maybe\)/.test(p) ? ' maybe' : ''}">${esc(p.replace(' (maybe)', ''))}${/\(maybe\)/.test(p) ? ' <small>maybe</small>' : ''}</span>`).join('');
+  }
+
+  function renderReviews(s) {
+    const list = reviewsOf(s);
+    if (MODE !== 'board') {
+      if (!s.recommendation && !s.suitableFor) return '';
+      return `<div class="reviews"><div class="rv-head"><h3>Board recommendation</h3>
+        ${s.recommendation ? `<span class="band ${bandCls(s.recommendation)}">${esc(s.recommendation)}</span>` : ''}</div>
+        ${s.suitableFor ? `<div class="rv-suit"><span class="muted">Suitable for</span> ${suitChips(s.suitableFor)}</div>` : ''}</div>`;
+    }
+    const { requiredApprovals: need, maxReviewers: max } = state.settings;
+    const approvals = list.filter((r) => r.vote === 'Approved').length;
+    const head = `<div class="rv-head"><h3>Board review</h3>
+      <span class="muted">${list.length} of ${max} reviews</span>
+      ${need > 1 && statusOf(s) !== 'Approved' ? `<span class="muted">· ${approvals} of ${need} approvals</span>` : ''}
+      ${s.avgScore !== '' && s.avgScore != null ? `<span class="rv-avg">Average <b>${esc(fmtScore(s.avgScore))}</b>/20</span><span class="band ${bandCls(s.recommendation)}">${esc(s.recommendation)}</span>` : ''}</div>`;
+    if (!list.length) return `<div class="reviews">${head}<p class="muted">No scorecards yet. Fill in yours below.</p></div>`;
+    return `<div class="reviews">${head}
+      ${s.suitableFor ? `<div class="rv-suit"><span class="muted">Suitable for</span> ${suitChips(s.suitableFor)}</div>` : ''}
+      <ul class="rv-list">${list.map((r) => `<li>
+        <div class="rv-who"><b>${esc(r.reviewer)}</b>${r.vote ? `<span class="pill ${cls(r.vote)}">${esc(r.vote === 'Approved' ? 'Approved' : r.vote)}</span>` : ''}
+          <span class="rv-total">${r.total !== '' ? `<b>${esc(r.total)}</b>/20 <span class="band ${bandCls(r.recommendation)}">${esc(r.recommendation)}</span>` : '<span class="muted">Not fully scored</span>'}</span></div>
+        <div class="rv-scores">${CRITERIA.map(([k, label]) => `<span title="${esc(label)}">${esc(label.split(' ')[0].replace('&', ''))} <b>${esc(r.scores[k] || '–')}</b></span>`).join('')}</div>
+        <div class="rv-formats">${FORMATS.map(([k, label]) => r.suitability[k] ? `<span class="fs fs-${esc(r.suitability[k])}">${esc(label)}: ${esc(r.suitability[k])}</span>` : '').join('')}</div>
+        ${r.comment ? `<div class="t-comment">${esc(r.comment)}</div>` : ''}
+        <div class="t-time">${esc(fmtDate(r.timestamp, true))}</div>
+      </li>`).join('')}</ul></div>`;
   }
 
   function renderCoordination(s) {
@@ -463,7 +536,9 @@
       else if (l.type === 'Coordination') {
         verb = l.action === 'Note' ? 'added a coordination note' : `moved coordination to <b>${esc(l.action)}</b>`;
         c = 'is-coord ' + stageCls(l.to);
-      } else { verb = l.action === 'Reset to Pending' ? 'moved back to Pending' : `marked as <b>${esc(l.action)}</b>`; c = cls(l.to); }
+      } else if (l.type === 'Review') { verb = `submitted a scorecard · <b>${esc(l.action.replace(/^Scorecard\s*/, ''))}</b>`; c = 's-Comment'; }
+      else if (/^Approval \d/.test(l.action)) { verb = `approved (<b>${esc(l.action.replace('Approval ', ''))}</b> approvals needed)`; c = 's-Approved'; }
+      else { verb = l.action === 'Reset to Pending' ? 'moved back to Pending' : `marked as <b>${esc(l.action)}</b>`; c = cls(l.to); }
       const role = l.role === 'Volunteer' ? ' <span class="role">Volunteer</span>' : '';
       return `<li class="${c}"><span class="dot"></span>
         <div class="t-head"><b>${esc(l.member)}</b>${role} ${verb}</div>
@@ -472,9 +547,39 @@
     }).join('')}</ul>`;
   }
 
-  function renderDock(st) {
+  function renderScorecard(s) {
+    const mine = myReview(s);
+    const others = reviewsOf(s).filter((r) => r.reviewer !== state.user);
+    const max = state.settings.maxReviewers;
+    if (!mine && others.length >= max) {
+      return `<div class="scorecard full"><p>${max} board members have already reviewed this speaker (${others.map((r) => esc(r.reviewer)).join(', ')}). You can still comment, put on hold, reject or close.</p></div>`;
+    }
+    const d = state.drafts[s.id]?.card || (mine ? { scores: { ...mine.scores }, suitability: { ...mine.suitability } } : { scores: {}, suitability: {} });
+    const st = statusOf(s);
+    const open = state.drafts[s.id]?.open ?? (!mine && (st === 'Pending' || st === 'On Hold'));
+    const total = CRITERIA.every(([k]) => +d.scores[k]) ? CRITERIA.reduce((t, [k]) => t + +d.scores[k], 0) : null;
+    const seg = (name, k, opts, val) => `<div class="seg" role="radiogroup" aria-label="${esc(name)}">${opts.map((o) =>
+      `<button type="button" role="radio" aria-checked="${String(val) === String(o)}" data-k="${k}" data-v="${o}">${o}</button>`).join('')}</div>`;
+    return `<div class="scorecard${open ? ' open' : ''}">
+      <button type="button" class="sc-toggle" aria-expanded="${open}">
+        <span><b>${mine ? 'Your scorecard' : 'Score this speaker'}</b>${mine && mine.total !== '' ? ` · ${esc(mine.total)}/20 ${esc(mine.recommendation)}` : ''}</span>
+        <span class="muted">${open ? 'Hide' : mine ? 'Edit' : 'Open'}</span>
+      </button>
+      <div class="sc-body" ${open ? '' : 'hidden'}>
+        <div class="sc-total" aria-live="polite"><span><b>${total ?? '–'}</b>/20</span>${total != null ? `<span class="band ${bandCls(bandOf(total))}">${bandOf(total)}</span>` : '<span class="muted">Score all four to see the recommendation</span>'}</div>
+        ${CRITERIA.map(([k, label, hint]) => `<div class="sc-row"><div class="sc-label">${esc(label)}<small>${esc(hint)}</small></div>${seg(label, 's.' + k, [1, 2, 3, 4, 5], d.scores[k])}</div>`).join('')}
+        <div class="sc-sub">Event suitability</div>
+        ${FORMATS.map(([k, label, hint]) => `<div class="sc-row"><div class="sc-label">${esc(label)}<small>${esc(hint)}</small></div>${seg(label, 'f.' + k, SUIT, d.suitability[k])}</div>`).join('')}
+        <div class="sc-foot"><span class="muted">17–20 Highly recommended · 14–16 Recommended · 10–13 Consider · below 10 Not recommended</span>
+          <button type="button" class="btn" data-review>Save scorecard</button></div>
+      </div>
+    </div>`;
+  }
+
+  function renderDock(st, s) {
     const btn = (status, klass, icon, label) => st === status ? '' : `<button class="btn ${klass}" data-status="${status}">${icon}${label}</button>`;
     return `<div class="dock">
+      ${renderScorecard(s)}
       <label for="comment">Comment <span class="muted" style="font-weight:400">(optional · a comment saved with Approve / Reject is also shown to volunteers)</span></label>
       <textarea id="comment" class="input" rows="2" maxlength="4000" placeholder="e.g. Strong topic for our Q1 webinar series — please confirm availability."></textarea>
       <div class="actions">
@@ -512,6 +617,47 @@
         buttons().forEach((b) => (b.disabled = false));
       }
     };
+
+    // --- scorecard ---
+    const draft = () => (state.drafts[s.id] ||= {});
+    const mine = myReview(s);
+    const card = () => draft().card || (mine ? { scores: { ...mine.scores }, suitability: { ...mine.suitability } } : { scores: {}, suitability: {} });
+    const touched = () => !!draft().card;
+    const complete = (c) => CRITERIA.every(([k]) => +c.scores[k] >= 1);
+    const totalOf = (c) => CRITERIA.reduce((t, [k]) => t + (+c.scores[k] || 0), 0);
+    const rerenderCard = () => {
+      const el = dock.querySelector('.scorecard');
+      const focusKey = document.activeElement?.dataset?.k;
+      el.outerHTML = renderScorecard(s);
+      wireCard();
+      if (focusKey) dock.querySelector(`.scorecard [data-k="${focusKey}"][aria-checked="true"]`)?.focus();
+    };
+    const wireCard = () => {
+      const el = dock.querySelector('.scorecard');
+      el.querySelector('.sc-toggle')?.addEventListener('click', () => { draft().open = !el.classList.contains('open'); rerenderCard(); });
+      el.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
+        const c = card();
+        const [kind, k] = b.dataset.k.split('.');
+        const bucket = kind === 's' ? c.scores : c.suitability;
+        bucket[k] = String(bucket[k]) === b.dataset.v ? '' : b.dataset.v; // tap again to clear
+        draft().card = c;
+        draft().open = true;
+        rerenderCard();
+      }));
+      el.querySelector('[data-review]')?.addEventListener('click', () => {
+        const c = card();
+        if (!CRITERIA.some(([k]) => c.scores[k]) && !FORMATS.some(([k]) => c.suitability[k])) { toast('Fill in the scorecard first', true); return; }
+        run(async () => {
+          await api('review', { method: 'POST', body: JSON.stringify({ id: s.id, review: c, comment: $('#comment').value.trim() }) });
+          delete state.drafts[s.id];
+        }, complete(c) ? `Scorecard saved: ${totalOf(c)}/20, ${bandOf(totalOf(c))}` : 'Scorecard saved');
+      });
+    };
+    if (dock.querySelector('.scorecard .sc-toggle, .scorecard .seg')) wireCard();
+    const commentBox = $('#comment');
+    if (draft().comment) commentBox.value = draft().comment;
+    commentBox.addEventListener('input', () => { draft().comment = commentBox.value; });
+
     const ASK = {
       Approved: { verb: 'Approve', tone: 'approve', note: 'They will appear in the volunteer app, ready for coordination.' },
       'On Hold': { verb: 'Put on hold', tone: 'hold', note: 'They move to the On Hold tab. You can change this later.' },
@@ -522,31 +668,52 @@
     dock.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', async () => {
       const status = b.dataset.status;
       const comment = $('#comment').value.trim();
-      const a = ASK[status];
+      const c = card();
+      const full = !mine && reviewsOf(s).length >= state.settings.maxReviewers;
+      if (status === 'Approved') {
+        if (full) { toast(`${state.settings.maxReviewers} board members have already reviewed this speaker.`, true); return; }
+        if (!complete(c)) {
+          toast('Score all four criteria in your scorecard before approving', true);
+          draft().open = true; draft().card = c; rerenderCard();
+          dock.querySelector('.scorecard .seg button')?.focus();
+          return;
+        }
+      }
+      const need = state.settings.requiredApprovals;
+      const approvalsAfter = reviewsOf(s).filter((r) => r.vote === 'Approved' && r.reviewer !== state.user).length + 1;
+      const stillPending = status === 'Approved' && approvalsAfter < need;
+      const a = { ...ASK[status] };
+      if (stillPending) a.note = `This is approval ${approvalsAfter} of ${need}. They stay in Pending until ${need} board members approve.`;
+      const scoreHtml = status === 'Approved' || (touched() && complete(c))
+        ? `<p class="m-label">Your scorecard</p><p><b>${totalOf(c)}/20</b> · ${bandOf(totalOf(c))}</p>` : '';
       const commentHtml = comment
         ? `<p class="m-label">Your comment</p><blockquote>${esc(comment)}</blockquote>`
         : status === 'Rejected' ? '<p class="m-warn">No comment added. Consider saying why, for the record.</p>' : '';
       const ok = await confirmDialog({
         title: `${a.verb} ${s.name}?`,
-        body: `<p>${esc(a.note)}</p>${commentHtml}`,
-        confirmLabel: `Yes, ${a.verb.toLowerCase()}`,
+        body: `<p>${esc(a.note)}</p>${scoreHtml}${commentHtml}`,
+        confirmLabel: stillPending ? 'Yes, add my approval' : `Yes, ${a.verb.toLowerCase()}`,
         tone: a.tone,
-        option: status === 'Approved' ? 'They have already spoken. Move them straight to Past speakers.' : '',
+        option: status === 'Approved' && !stillPending ? 'They have already spoken. Move them straight to Past speakers.' : '',
       });
       if (!ok) return;
       const alreadySpoke = status === 'Approved' && ok.option;
+      // send the scorecard with Approve, or with any decision if it was filled in
+      const sendCard = (status === 'Approved' && (touched() || !mine)) || (['On Hold', 'Rejected'].includes(status) && touched());
       run(async () => {
-        await api('decide', { method: 'POST', body: JSON.stringify({ id: s.id, status, comment, expectedStatus: statusOf(s) }) });
-        if (alreadySpoke) {
+        const res = await api('decide', { method: 'POST', body: JSON.stringify({ id: s.id, status, comment, expectedStatus: statusOf(s), ...(sendCard ? { review: c } : {}) }) });
+        delete state.drafts[s.id];
+        if (alreadySpoke && !res.stillPending) {
           await api('stage', { method: 'POST', body: JSON.stringify({ id: s.id, stage: 'Completed', note: 'Already spoken, marked at approval', expectedStage: stageOf(s) }) });
         }
-      }, alreadySpoke ? `${s.name} approved and moved to Past speakers`
+      }, stillPending ? `Your approval is recorded (${approvalsAfter} of ${need})`
+        : alreadySpoke ? `${s.name} approved and moved to Past speakers`
         : status === 'Pending' ? `${s.name} moved back to Pending` : status === 'Closed' ? `${s.name} closed` : `${s.name} marked as ${status}`);
     }));
     dock.querySelector('[data-comment]').addEventListener('click', () => {
       const comment = $('#comment').value.trim();
       if (!comment) { toast('Write a comment first', true); $('#comment').focus(); return; }
-      run(() => api('comment', { method: 'POST', body: JSON.stringify({ id: s.id, comment }) }), 'Comment added');
+      run(async () => { await api('comment', { method: 'POST', body: JSON.stringify({ id: s.id, comment }) }); delete state.drafts[s.id]; }, 'Comment added');
     });
   }
 

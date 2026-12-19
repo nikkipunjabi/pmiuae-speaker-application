@@ -74,7 +74,7 @@ export function startFakeGas(port = 8787) {
   return new Promise((r) => server.listen(port, () => r(server)));
 }
 
-export { KEYS, sheets };
+export { KEYS, sheets, props };
 
 if (process.argv[1] && import.meta.url.endsWith('/dev/fake-gas.mjs') && process.argv[1].endsWith('fake-gas.mjs')) {
   await startFakeGas();

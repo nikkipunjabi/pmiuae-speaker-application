@@ -134,7 +134,12 @@ Notes:
 - Every status change asks for confirmation first, so a stray tap on a phone changes nothing. While a change is saving, the screen is locked with a *Saving…* overlay until it's stored and the list has refreshed.
 - When approving someone who has **already spoken**, tick *They have already spoken* in the Approve dialog. They go straight to **Past speakers**.
 - **Close** (bottom right) is for test entries, spam and duplicates. A closed entry moves to the **Closed** tab on the far right, drops out of **All**, and is hidden from volunteers completely. It is logged like any other decision, and **Reopen** brings it back to Pending.
-- One decision is enough. If two members act on the same speaker at the same moment, the second one is told it has just changed and sees the latest version, so nothing is silently overwritten.
+- **Scorecard:** each board member scores a speaker 1–5 on *Topic relevance*, *Expertise & experience*, *Audience value* and *Communication & engagement* (total out of 20: 17–20 Highly recommended, 14–16 Recommended, 10–13 Consider, below 10 Not recommended), and marks *Face-to-face*, *Webinar*, *Panel discussion* and *Industry workshop* as Yes / Maybe / No. All four scores are needed to **Approve**. **Save scorecard** saves it without changing the status.
+- **Up to 3 board members** review each speaker; after that the scorecard is closed to others. Re-submitting your own scorecard replaces it. Each speaker shows the reviews, the **average score**, the recommendation and the formats they suit.
+- **Approvals needed:** by default **one** approval moves a speaker to Approved. To require 2 or 3, set `REQUIRED_APPROVALS` in Code.gs, or add a Script Property `REQUIRED_APPROVALS` (no redeploy). Until enough members approve, the speaker stays Pending with "1 of 2 approvals". **Reset to pending** clears the approvals.
+- The list can be sorted by **Highest score** and filtered by format (e.g. *Webinar*). Scorecards are stored in the **Reviews** tab of the Sheet, and each speaker's summary in the *Reviews*, *Approvals*, *Average Score*, *Recommendation* and *Suitable For* columns of **Submissions**.
+- Volunteers see only the recommendation and the formats a speaker suits, never individual scores or comments.
+- If two members act on the same speaker at the same moment, the second one is told it has just changed and sees the latest version, so nothing is silently overwritten.
 - Every action goes into the **Activity Log** tab of the Sheet: time, member, action, comment, and the status before and after.
 
 **Volunteer app**

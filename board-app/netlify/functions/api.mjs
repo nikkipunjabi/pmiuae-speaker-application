@@ -26,10 +26,10 @@ export default async (req) => {
 
     if (route === 'submissions' && req.method === 'GET') {
       const data = await callBackend({ action: 'list' });
-      return json({ ok: true, submissions: data.submissions, log: data.log || [] });
+      return json({ ok: true, submissions: data.submissions, log: data.log || [], reviews: data.reviews || [], settings: data.settings || {} });
     }
 
-    if ((route === 'decide' || route === 'comment') && req.method === 'POST') {
+    if ((route === 'decide' || route === 'comment' || route === 'review') && req.method === 'POST') {
       if (!String(req.headers.get('content-type') || '').includes('application/json')) {
         return json({ ok: false, error: 'Bad request' }, 400);
       }
@@ -43,6 +43,14 @@ export default async (req) => {
       if (route === 'decide') {
         payload.status = String(body.status || '');
         payload.expectedStatus = String(body.expectedStatus || '');
+      }
+      // Scorecard: only the expected fields are passed on; Apps Script validates the values.
+      if ((route === 'decide' || route === 'review') && body.review && typeof body.review === 'object') {
+        const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, String((o && o[k]) ?? '').slice(0, 10)]));
+        payload.review = {
+          scores: pick(body.review.scores, ['relevance', 'expertise', 'value', 'communication']),
+          suitability: pick(body.review.suitability, ['f2f', 'webinar', 'panel', 'workshop']),
+        };
       }
       const result = await callBackend(payload, true);
       return json(result, result.ok ? 200 : 409);
